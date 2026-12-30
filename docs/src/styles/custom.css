@@ -1,0 +1,10 @@
+/* Tokyo Night color scheme for qnote documentation */
+
+/* Tokyo Night Dark mode colors */
+
+a.sl-link-button:nth-child(1) {
+    border-radius: 0.5rem;
+}
+a.sl-link-button:nth-child(2) {
+    border-radius: 0.5rem;
+}

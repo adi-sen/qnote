@@ -26,7 +26,7 @@ impl Serialize for ThemeColor {
 	where
 		S: Serializer,
 	{
-		let hex = color_to_hex(&self.0);
+		let hex = color_to_hex(self.0);
 		serializer.serialize_str(&hex)
 	}
 }
@@ -139,9 +139,8 @@ impl ThemeConfig {
 	}
 }
 
-/// Parse color from various string formats
 fn parse_color(s: &str) -> Result<Color, String> {
-	let s = s.trim().to_lowercase();
+	let s = s.trim();
 
 	// Hex color: #RRGGBB or #RGB
 	if let Some(stripped) = s.strip_prefix('#') {
@@ -159,85 +158,122 @@ fn parse_color(s: &str) -> Result<Color, String> {
 	}
 
 	// Named colors
-	match s.as_str() {
-		"black" => Ok(Color::Black),
-		"red" => Ok(Color::Red),
-		"green" => Ok(Color::Green),
-		"yellow" => Ok(Color::Yellow),
-		"blue" => Ok(Color::Blue),
-		"magenta" => Ok(Color::Magenta),
-		"cyan" => Ok(Color::Cyan),
-		"gray" | "grey" => Ok(Color::Gray),
-		"darkgray" | "darkgrey" => Ok(Color::DarkGray),
-		"lightred" => Ok(Color::LightRed),
-		"lightgreen" => Ok(Color::LightGreen),
-		"lightyellow" => Ok(Color::LightYellow),
-		"lightblue" => Ok(Color::LightBlue),
-		"lightmagenta" => Ok(Color::LightMagenta),
-		"lightcyan" => Ok(Color::LightCyan),
-		"white" => Ok(Color::White),
-		"reset" => Ok(Color::Reset),
-		_ => Err(format!("Unknown color: '{}'", s)),
+	if s.eq_ignore_ascii_case("black") {
+		return Ok(Color::Black);
+	}
+	if s.eq_ignore_ascii_case("red") {
+		return Ok(Color::Red);
+	}
+	if s.eq_ignore_ascii_case("green") {
+		return Ok(Color::Green);
+	}
+	if s.eq_ignore_ascii_case("yellow") {
+		return Ok(Color::Yellow);
+	}
+	if s.eq_ignore_ascii_case("blue") {
+		return Ok(Color::Blue);
+	}
+	if s.eq_ignore_ascii_case("magenta") {
+		return Ok(Color::Magenta);
+	}
+	if s.eq_ignore_ascii_case("cyan") {
+		return Ok(Color::Cyan);
+	}
+	if s.eq_ignore_ascii_case("gray") || s.eq_ignore_ascii_case("grey") {
+		return Ok(Color::Gray);
+	}
+	if s.eq_ignore_ascii_case("darkgray") || s.eq_ignore_ascii_case("darkgrey") {
+		return Ok(Color::DarkGray);
+	}
+	if s.eq_ignore_ascii_case("lightred") {
+		return Ok(Color::LightRed);
+	}
+	if s.eq_ignore_ascii_case("lightgreen") {
+		return Ok(Color::LightGreen);
+	}
+	if s.eq_ignore_ascii_case("lightyellow") {
+		return Ok(Color::LightYellow);
+	}
+	if s.eq_ignore_ascii_case("lightblue") {
+		return Ok(Color::LightBlue);
+	}
+	if s.eq_ignore_ascii_case("lightmagenta") {
+		return Ok(Color::LightMagenta);
+	}
+	if s.eq_ignore_ascii_case("lightcyan") {
+		return Ok(Color::LightCyan);
+	}
+	if s.eq_ignore_ascii_case("white") {
+		return Ok(Color::White);
+	}
+	if s.eq_ignore_ascii_case("reset") {
+		return Ok(Color::Reset);
+	}
+
+	Err(format!("Unknown color: '{s}'"))
+}
+
+fn parse_hex_nibble(c: u8) -> Result<u8, String> {
+	match c {
+		b'0'..=b'9' => Ok(c - b'0'),
+		b'a'..=b'f' => Ok(c - b'a' + 10),
+		b'A'..=b'F' => Ok(c - b'A' + 10),
+		_ => Err(format!("Invalid hex character: {}", c as char)),
 	}
 }
 
 fn parse_hex_color(hex: &str) -> Result<Color, String> {
-	let hex = hex.trim();
-
-	// Handle #RGB format (shorthand)
-	if hex.len() == 3 {
-		let r = u8::from_str_radix(&hex[0..1].repeat(2), 16).map_err(|e| format!("Invalid hex: {}", e))?;
-		let g = u8::from_str_radix(&hex[1..2].repeat(2), 16).map_err(|e| format!("Invalid hex: {}", e))?;
-		let b = u8::from_str_radix(&hex[2..3].repeat(2), 16).map_err(|e| format!("Invalid hex: {}", e))?;
+	let bytes = hex.trim().as_bytes();
+	if bytes.len() == 3 {
+		let r = parse_hex_nibble(bytes[0])?;
+		let g = parse_hex_nibble(bytes[1])?;
+		let b = parse_hex_nibble(bytes[2])?;
+		return Ok(Color::Rgb(r << 4 | r, g << 4 | g, b << 4 | b));
+	}
+	if bytes.len() == 6 {
+		let r = parse_hex_nibble(bytes[0])? << 4 | parse_hex_nibble(bytes[1])?;
+		let g = parse_hex_nibble(bytes[2])? << 4 | parse_hex_nibble(bytes[3])?;
+		let b = parse_hex_nibble(bytes[4])? << 4 | parse_hex_nibble(bytes[5])?;
 		return Ok(Color::Rgb(r, g, b));
 	}
-
-	// Handle #RRGGBB format
-	if hex.len() == 6 {
-		let r = u8::from_str_radix(&hex[0..2], 16).map_err(|e| format!("Invalid hex: {}", e))?;
-		let g = u8::from_str_radix(&hex[2..4], 16).map_err(|e| format!("Invalid hex: {}", e))?;
-		let b = u8::from_str_radix(&hex[4..6], 16).map_err(|e| format!("Invalid hex: {}", e))?;
-		return Ok(Color::Rgb(r, g, b));
-	}
-
-	Err(format!("Invalid hex color length: {} (expected 3 or 6)", hex.len()))
+	Err(format!("Invalid hex color length: {} (expected 3 or 6)", bytes.len()))
 }
 
 fn parse_rgb_color(rgb: &str) -> Result<Color, String> {
-	let parts: Vec<&str> = rgb.split(',').map(|s| s.trim()).collect();
+	let parts: Vec<&str> = rgb.split(',').map(str::trim).collect();
 
 	if parts.len() != 3 {
 		return Err("RGB format must be: rgb(r, g, b)".to_string());
 	}
 
-	let r = parts[0].parse::<u8>().map_err(|e| format!("Invalid red value: {}", e))?;
-	let g = parts[1].parse::<u8>().map_err(|e| format!("Invalid green value: {}", e))?;
-	let b = parts[2].parse::<u8>().map_err(|e| format!("Invalid blue value: {}", e))?;
+	let r = parts[0].parse::<u8>().map_err(|e| format!("Invalid red value: {e}"))?;
+	let g = parts[1].parse::<u8>().map_err(|e| format!("Invalid green value: {e}"))?;
+	let b = parts[2].parse::<u8>().map_err(|e| format!("Invalid blue value: {e}"))?;
 
 	Ok(Color::Rgb(r, g, b))
 }
 
 /// Convert Color to hex string for serialization
-pub(super) fn color_to_hex(color: &Color) -> String {
+pub(super) fn color_to_hex(color: Color) -> std::borrow::Cow<'static, str> {
 	match color {
-		Color::Rgb(r, g, b) => format!("#{:02x}{:02x}{:02x}", r, g, b),
-		Color::Black => "black".to_string(),
-		Color::Red => "red".to_string(),
-		Color::Green => "green".to_string(),
-		Color::Yellow => "yellow".to_string(),
-		Color::Blue => "blue".to_string(),
-		Color::Magenta => "magenta".to_string(),
-		Color::Cyan => "cyan".to_string(),
-		Color::Gray => "gray".to_string(),
-		Color::DarkGray => "darkgray".to_string(),
-		Color::LightRed => "lightred".to_string(),
-		Color::LightGreen => "lightgreen".to_string(),
-		Color::LightYellow => "lightyellow".to_string(),
-		Color::LightBlue => "lightblue".to_string(),
-		Color::LightMagenta => "lightmagenta".to_string(),
-		Color::LightCyan => "lightcyan".to_string(),
-		Color::White => "white".to_string(),
-		Color::Indexed(i) => i.to_string(),
-		Color::Reset => "reset".to_string(),
+		Color::Rgb(r, g, b) => std::borrow::Cow::Owned(format!("#{r:02x}{g:02x}{b:02x}")),
+		Color::Black => std::borrow::Cow::Borrowed("black"),
+		Color::Red => std::borrow::Cow::Borrowed("red"),
+		Color::Green => std::borrow::Cow::Borrowed("green"),
+		Color::Yellow => std::borrow::Cow::Borrowed("yellow"),
+		Color::Blue => std::borrow::Cow::Borrowed("blue"),
+		Color::Magenta => std::borrow::Cow::Borrowed("magenta"),
+		Color::Cyan => std::borrow::Cow::Borrowed("cyan"),
+		Color::Gray => std::borrow::Cow::Borrowed("gray"),
+		Color::DarkGray => std::borrow::Cow::Borrowed("darkgray"),
+		Color::LightRed => std::borrow::Cow::Borrowed("lightred"),
+		Color::LightGreen => std::borrow::Cow::Borrowed("lightgreen"),
+		Color::LightYellow => std::borrow::Cow::Borrowed("lightyellow"),
+		Color::LightBlue => std::borrow::Cow::Borrowed("lightblue"),
+		Color::LightMagenta => std::borrow::Cow::Borrowed("lightmagenta"),
+		Color::LightCyan => std::borrow::Cow::Borrowed("lightcyan"),
+		Color::White => std::borrow::Cow::Borrowed("white"),
+		Color::Indexed(i) => std::borrow::Cow::Owned(i.to_string()),
+		Color::Reset => std::borrow::Cow::Borrowed("reset"),
 	}
 }

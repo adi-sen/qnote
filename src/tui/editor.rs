@@ -1,9 +1,12 @@
-use std::{env, fs, io::{self, Write}, path::PathBuf, process::Command};
+use std::{collections::HashMap, env, fs, io::{self, Write}, path::PathBuf, process::Command};
 
 use anyhow::{Context, Result};
 use ratatui::crossterm::{execute, terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode}};
 
 use crate::{config::EditorConfig, db::Note, utils::parse_markdown_file};
+
+/// Type alias for editor result: (title, content, tags, metadata)
+type EditResult = Option<(String, String, Vec<String>, HashMap<String, String>)>;
 
 /// Returns the user's preferred editor from environment variables or config.
 /// Priority: config.default_editor > $EDITOR > vi
@@ -18,8 +21,8 @@ fn get_temp_path() -> PathBuf { env::temp_dir().join("qnote-edit.md") }
 
 /// Opens the user's editor with an empty template for creating a new note.
 /// Returns None if the user cancels or creates an empty note.
-/// Returns Some((title, content, tags)) if a valid note is created.
-pub fn open_editor_for_new_note(config: &EditorConfig) -> Result<Option<(String, String, Vec<String>)>> {
+/// Returns Some((title, content, tags, metadata)) if a valid note is created.
+pub fn open_editor_for_new_note(config: &EditorConfig) -> Result<EditResult> {
 	let temp_path = get_temp_path();
 
 	// Create file with appropriate permissions
@@ -45,46 +48,29 @@ pub fn open_editor_for_new_note(config: &EditorConfig) -> Result<Option<(String,
 }
 
 /// Opens the user's editor with an existing note's content pre-filled.
-/// Note format: title on line 1, hashtags on line 2 (if any), content after
-/// blank line. Returns None if the user cancels or deletes all content.
-/// Returns Some((title, content, tags)) if the note is successfully edited.
-pub fn open_editor_for_edit(note: &Note, config: &EditorConfig) -> Result<Option<(String, String, Vec<String>)>> {
+/// Note format: title on line 1, tags on line 2 (if any), metadata on line 3
+/// (if any), content after blank line. Returns None if the user cancels or
+/// deletes all content. Returns Some((title, content, tags, metadata)) if the
+/// note is successfully edited.
+pub fn open_editor_for_edit(note: &Note, config: &EditorConfig) -> Result<EditResult> {
 	let temp_path = get_temp_path();
 
-	// Create file with appropriate permissions and use BufWriter for better I/O
-	// performance
+	// Convert note to markdown format
+	let markdown_content = crate::utils::note_to_markdown(note);
+
+	// Write to temp file with appropriate permissions
 	#[cfg(unix)]
-	let file = {
+	{
 		use std::os::unix::fs::OpenOptionsExt;
 		let mode = if config.secure_temp_files { 0o600 } else { 0o644 };
-		fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&temp_path)?
-	};
+		let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&temp_path)?;
+		file.write_all(markdown_content.as_bytes())?;
+		file.flush()?;
+	}
 	#[cfg(not(unix))]
-	let file = fs::File::create(&temp_path)?;
-	let mut writer = io::BufWriter::new(file);
-
-	// Write title
-	write!(writer, "{}", note.title)?;
-
-	// Write tags if present (optimized: avoid intermediate Vec allocation)
-	if !note.tags.is_empty() {
-		writer.write_all(b"\n")?;
-		for (i, tag) in note.tags.iter().enumerate() {
-			if i > 0 {
-				writer.write_all(b" ")?;
-			}
-			write!(writer, "@{tag}")?;
-		}
+	{
+		fs::write(&temp_path, markdown_content)?;
 	}
-
-	// Write content if present
-	if !note.content.is_empty() {
-		writer.write_all(b"\n\n")?;
-		write!(writer, "{}", note.content)?;
-	}
-
-	writer.flush()?;
-	drop(writer);
 
 	open_editor(&temp_path, config)?;
 
@@ -105,7 +91,14 @@ fn open_editor(path: &std::path::Path, config: &EditorConfig) -> Result<()> {
 	disable_raw_mode()?;
 	execute!(io::stdout(), LeaveAlternateScreen)?;
 
-	let status = Command::new(&editor).arg(path).status().context(format!("Failed to open editor: {editor}"))?;
+	let mut cmd = Command::new(&editor);
+	// Place cursor at the end of the note in vim/nvim/vi
+	if editor.contains("vi") {
+		cmd.arg("+$");
+	}
+	cmd.arg(path);
+
+	let status = cmd.status().context(format!("Failed to open editor: {editor}"))?;
 
 	// Restore TUI mode after editor closes
 	execute!(io::stdout(), EnterAlternateScreen)?;

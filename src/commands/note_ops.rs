@@ -15,14 +15,25 @@ pub fn handle_add(db: &Database, title: String, content: String, tags: Option<St
 pub fn handle_show(db: &Database, id_or_title: &str) -> Result<()> {
 	if let Some(note) = db.get_note(resolve_note(db, id_or_title)?)? {
 		let sep = "=".repeat(50);
-		println!(
-			"\n{sep}\nTitle: {}\nTags: {}\nCreated: {}\nUpdated: {}\n{sep}\n\n{}\n",
+		let mut output = format!(
+			"\n{sep}\nTitle: {}\nTags: {}\n",
 			note.title,
-			note.tags.join(", "),
+			if note.tags.is_empty() { "None".to_string() } else { note.tags.join(", ") }
+		);
+
+		if !note.metadata.is_empty() {
+			let metadata_str = note.metadata.iter().map(|(k, v)| format!("{k}:{v}")).collect::<Vec<_>>().join(", ");
+			output.push_str(&format!("Metadata: {}\n", metadata_str));
+		}
+
+		output.push_str(&format!(
+			"Created: {}\nUpdated: {}\n{sep}\n\n{}\n",
 			format_date_full(&note.created_at),
 			format_date_full(&note.updated_at),
 			note.content
-		);
+		));
+
+		println!("{}", output);
 	}
 	Ok(())
 }
@@ -34,14 +45,25 @@ pub fn handle_edit(
 	title: Option<String>,
 	content: Option<String>,
 	tags: Option<String>,
+	config: &crate::config::Config,
 ) -> Result<()> {
 	let id = resolve_note(db, id_or_title)?;
 	if let Some(note) = db.get_note(id)? {
+		// If no inline edit arguments are given, open the note in the user's editor
+		if title.is_none() && content.is_none() && tags.is_none() {
+			if let Some((new_title, new_content, new_tags, new_meta)) =
+				crate::tui::editor::open_editor_for_edit(&note, &config.editor)?
+			{
+				db.update_note(id, &new_title, &new_content, &new_tags, &new_meta)?;
+			}
+			return Ok(());
+		}
+
 		let new_title = title.unwrap_or(note.title);
 		let new_content = content.unwrap_or(note.content);
 		let new_tags = tags.map(|t| parse_tags(Some(t))).unwrap_or(note.tags);
 
-		db.update_note(id, &new_title, &new_content, &new_tags)?;
+		db.update_note(id, &new_title, &new_content, &new_tags, &note.metadata)?;
 		println!("Note {id} updated.");
 	}
 	Ok(())

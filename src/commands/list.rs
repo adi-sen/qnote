@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{cmp::Reverse, collections::HashSet};
 
 use anyhow::Result;
 
@@ -21,11 +21,11 @@ pub fn handle_list(
 	};
 
 	match sort {
-		SortBy::Created => filtered.sort_by(|a, b| b.created_at.cmp(&a.created_at)),
+		SortBy::Created => filtered.sort_by_key(|note| Reverse(note.created_at)),
 		SortBy::Title => {
-			filtered.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+			filtered.sort_by_cached_key(|note| note.title.to_lowercase());
 		}
-		SortBy::Updated => filtered.sort_by(|a, b| b.updated_at.cmp(&a.updated_at)),
+		SortBy::Updated => filtered.sort_by_key(|note| Reverse(note.updated_at)),
 	}
 
 	if let Some(limit_val) = limit {

@@ -3,7 +3,20 @@ use ratatui::{style::{Color, Modifier, Style}, text::{Line, Span}};
 
 use crate::config::ThemeConfig;
 
-/// Renders markdown to styled lines using theme colors
+const INDENT_LOOKUP: [&str; 11] = [
+	"",
+	"  ",
+	"    ",
+	"      ",
+	"        ",
+	"          ",
+	"            ",
+	"              ",
+	"                ",
+	"                  ",
+	"                    ",
+];
+
 pub fn markdown_to_lines(markdown: &str, theme: &ThemeConfig) -> Vec<Line<'static>> {
 	if markdown.is_empty() {
 		return Vec::new();
@@ -11,210 +24,275 @@ pub fn markdown_to_lines(markdown: &str, theme: &ThemeConfig) -> Vec<Line<'stati
 
 	let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
 	let parser = Parser::new_ext(markdown, opts);
-	Renderer::new(theme).render(parser)
+
+	let interpreter = Interpreter::new(theme);
+	interpreter.process(parser)
 }
 
-struct Renderer {
-	lines:               Vec<Line<'static>>,
-	current_line:        Vec<Span<'static>>,
-	styles:              Vec<Style>,
-	in_code_block:       bool,
-	in_list:             bool,
-	list_level:          usize,
-	in_blockquote:       bool,
-	item_needs_prefix:   bool,
-	h1_color:            Color,
-	h2_color:            Color,
-	h3_color:            Color,
-	h4_h6_color:         Color,
-	code_color:          Color,
-	code_block_color:    Color,
-	link_color:          Color,
-	emphasis_color:      Color,
-	strong_color:        Color,
-	strikethrough_color: Color,
-	blockquote_color:    Color,
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Context {
+	Normal,
+	CodeBlock,
+	Blockquote,
+	ListItem,
+	Heading(HeadingLevel),
 }
 
-impl Renderer {
-	fn new(theme: &ThemeConfig) -> Self {
+struct StyleStack {
+	base:      Style,
+	modifiers: Vec<Style>,
+}
+
+impl StyleStack {
+	fn new(base: Style) -> Self { Self { base, modifiers: Vec::with_capacity(4) } }
+
+	fn push(&mut self, style: Style) { self.modifiers.push(style); }
+
+	fn pop(&mut self) { self.modifiers.pop(); }
+
+	fn current(&self) -> Style { self.modifiers.iter().fold(self.base, |acc, s| acc.patch(*s)) }
+}
+
+struct Interpreter<'a> {
+	output:          Vec<Line<'static>>,
+	current_line:    Vec<Span<'static>>,
+	style_stack:     StyleStack,
+	theme:           &'a ThemeConfig,
+	context_stack:   Vec<Context>,
+	list_depth:      usize,
+	needs_prefix:    bool,
+	paragraph_ended: bool,
+}
+
+impl<'a> Interpreter<'a> {
+	fn new(theme: &'a ThemeConfig) -> Self {
 		Self {
-			lines:               Vec::new(),
-			current_line:        Vec::new(),
-			styles:              Vec::new(),
-			in_code_block:       false,
-			in_list:             false,
-			list_level:          0,
-			in_blockquote:       false,
-			item_needs_prefix:   false,
-			h1_color:            *theme.h1,
-			h2_color:            *theme.h2,
-			h3_color:            *theme.h3,
-			h4_h6_color:         *theme.h4_h6,
-			code_color:          *theme.code,
-			code_block_color:    *theme.code_block,
-			link_color:          *theme.link,
-			emphasis_color:      *theme.emphasis,
-			strong_color:        *theme.strong,
-			strikethrough_color: *theme.strikethrough,
-			blockquote_color:    *theme.blockquote,
-		}
-	}
-}
-
-impl Renderer {
-	fn style(&self) -> Style { self.styles.last().copied().unwrap_or_default() }
-
-	fn push_style(&mut self, style: Style) { self.styles.push(self.style().patch(style)); }
-
-	fn pop_style(&mut self) {
-		if self.styles.len() > 1 {
-			self.styles.pop();
+			output: Vec::with_capacity(50),
+			current_line: Vec::with_capacity(10),
+			style_stack: StyleStack::new(Style::default()),
+			theme,
+			context_stack: vec![Context::Normal],
+			list_depth: 0,
+			needs_prefix: false,
+			paragraph_ended: false,
 		}
 	}
 
-	fn push_span(&mut self, text: impl Into<String>) {
-		let text = text.into();
+	fn context(&self) -> Context { *self.context_stack.last().unwrap_or(&Context::Normal) }
+
+	fn push_context(&mut self, ctx: Context) { self.context_stack.push(ctx); }
+
+	fn pop_context(&mut self) {
+		if self.context_stack.len() > 1 {
+			self.context_stack.pop();
+		}
+	}
+
+	fn emit_span(&mut self, text: String) {
 		if !text.is_empty() {
-			self.current_line.push(Span::styled(text, self.style()));
+			self.current_line.push(Span::styled(text, self.style_stack.current()));
 		}
 	}
 
-	fn finish_line(&mut self) {
+	fn flush_line(&mut self) {
+		// Only flush if there's content to flush
 		if !self.current_line.is_empty() {
-			self.lines.push(Line::from(std::mem::take(&mut self.current_line)));
+			self.output.push(Line::from(std::mem::take(&mut self.current_line)));
 		}
 	}
 
-	fn render(mut self, parser: Parser) -> Vec<Line<'static>> {
+	fn process(mut self, parser: Parser<'_>) -> Vec<Line<'static>> {
 		for event in parser {
-			match event {
-				Event::Start(tag) => self.start_tag(tag),
-				Event::End(tag) => self.end_tag(tag),
-				Event::Text(text) => self.text(text.into()),
-				Event::Code(code) => self.inline_code(code.into()),
-				Event::SoftBreak => self.push_span(" "),
-				Event::HardBreak => self.finish_line(),
-				Event::Rule => {
-					self.finish_line();
-					self.lines.push(Line::from(Span::styled("─".repeat(80), Style::default().fg(Color::DarkGray))));
-				}
-				Event::TaskListMarker(checked) => {
-					if self.item_needs_prefix {
-						let indent = "  ".repeat(self.list_level.saturating_sub(1));
-						let marker = if checked { "[✓] " } else { "[ ] " };
-						self.current_line.push(Span::raw(format!("{indent}{marker}")));
-						self.item_needs_prefix = false;
+			self.handle_event(event);
+		}
+		self.flush_line();
+		self.output
+	}
+
+	fn handle_event(&mut self, event: Event<'_>) {
+		match event {
+			Event::Start(tag) => self.handle_start_tag(tag),
+			Event::End(tag) => self.handle_end_tag(tag),
+			Event::Text(text) => self.handle_text(text.into_string()),
+			Event::Code(code) => self.handle_inline_code(code.into_string()),
+			Event::SoftBreak => self.flush_line(),
+			Event::HardBreak => self.flush_line(),
+			Event::Rule => self.handle_rule(),
+			Event::TaskListMarker(checked) => self.handle_task_marker(checked),
+			_ => {}
+		}
+	}
+
+	fn handle_start_tag(&mut self, tag: Tag<'_>) {
+		match tag {
+			Tag::Paragraph => {
+				if !matches!(self.context(), Context::ListItem) {
+					// Add blank line between paragraphs
+					if self.paragraph_ended {
+						self.flush_line();
+						self.output.push(Line::from(vec![]));
+						self.paragraph_ended = false;
+					} else {
+						self.flush_line();
 					}
 				}
-				_ => {}
 			}
-		}
-		self.finish_line();
-		self.lines
-	}
-
-	fn start_tag(&mut self, tag: Tag) {
-		match tag {
-			Tag::Paragraph => {}
 			Tag::Heading { level, .. } => {
-				self.finish_line();
+				self.flush_line();
+				self.paragraph_ended = false;
+				self.push_context(Context::Heading(level));
 				let color = match level {
-					HeadingLevel::H1 => self.h1_color,
-					HeadingLevel::H2 => self.h2_color,
-					HeadingLevel::H3 => self.h3_color,
-					_ => self.h4_h6_color,
+					HeadingLevel::H1 => *self.theme.h1,
+					HeadingLevel::H2 => *self.theme.h2,
+					HeadingLevel::H3 => *self.theme.h3,
+					_ => *self.theme.h4_h6,
 				};
-				self.push_style(Style::default().fg(color).add_modifier(Modifier::BOLD));
+				self.style_stack.push(Style::default().fg(color).add_modifier(Modifier::BOLD));
 			}
 			Tag::BlockQuote(_) => {
-				self.finish_line();
-				self.in_blockquote = true;
-				self.push_style(Style::default().fg(self.blockquote_color).add_modifier(Modifier::ITALIC));
+				self.flush_line();
+				self.paragraph_ended = false;
+				self.push_context(Context::Blockquote);
+				self.style_stack.push(Style::default().fg(*self.theme.blockquote).add_modifier(Modifier::ITALIC));
 			}
 			Tag::CodeBlock(_) => {
-				self.finish_line();
-				self.in_code_block = true;
-				self.push_style(Style::default().fg(self.code_block_color));
+				self.flush_line();
+				self.paragraph_ended = false;
+				self.push_context(Context::CodeBlock);
+				self.style_stack.push(Style::default().fg(*self.theme.code_block));
 			}
 			Tag::List(_) => {
-				if !self.in_list {
-					self.finish_line();
+				if self.list_depth == 0 {
+					self.flush_line();
+					self.paragraph_ended = false;
 				}
-				self.in_list = true;
-				self.list_level += 1;
+				self.list_depth += 1;
 			}
 			Tag::Item => {
-				self.finish_line();
-				self.item_needs_prefix = true;
+				self.flush_line();
+				self.push_context(Context::ListItem);
+				self.needs_prefix = true;
 			}
-			Tag::Strong => self.push_style(Style::default().fg(self.strong_color).add_modifier(Modifier::BOLD)),
-			Tag::Emphasis => self.push_style(Style::default().fg(self.emphasis_color).add_modifier(Modifier::ITALIC)),
+			Tag::Strong => {
+				self.style_stack.push(Style::default().fg(*self.theme.strong).add_modifier(Modifier::BOLD));
+			}
+			Tag::Emphasis => {
+				self.style_stack.push(Style::default().fg(*self.theme.emphasis).add_modifier(Modifier::ITALIC));
+			}
 			Tag::Strikethrough => {
-				self.push_style(Style::default().fg(self.strikethrough_color).add_modifier(Modifier::CROSSED_OUT))
+				self.style_stack.push(Style::default().fg(*self.theme.strikethrough).add_modifier(Modifier::CROSSED_OUT));
 			}
 			Tag::Link { .. } => {
-				self.push_style(Style::default().fg(self.link_color).add_modifier(Modifier::UNDERLINED));
-				self.push_span("[");
+				self.style_stack.push(Style::default().fg(*self.theme.link).add_modifier(Modifier::UNDERLINED));
+				self.emit_span("[".into());
 			}
-			Tag::Image { .. } => self.push_span("[Image: "),
+			Tag::Image { .. } => {
+				self.emit_span("[Image: ".into());
+			}
 			_ => {}
 		}
 	}
 
-	fn end_tag(&mut self, tag: TagEnd) {
+	fn handle_end_tag(&mut self, tag: TagEnd) {
 		match tag {
-			TagEnd::Paragraph if !self.in_list || self.in_blockquote => self.finish_line(),
-			TagEnd::Heading(_) => {
-				self.finish_line();
-				self.pop_style();
-			}
-			TagEnd::BlockQuote(_) | TagEnd::CodeBlock => {
-				self.pop_style();
-				self.finish_line();
-				if matches!(tag, TagEnd::BlockQuote(_)) {
-					self.in_blockquote = false;
-				} else if matches!(tag, TagEnd::CodeBlock) {
-					self.in_code_block = false;
+			TagEnd::Paragraph => {
+				if !matches!(self.context(), Context::ListItem | Context::Blockquote) {
+					self.flush_line();
+					self.paragraph_ended = true;
 				}
+			}
+			TagEnd::Heading(_) => {
+				self.flush_line();
+				self.style_stack.pop();
+				self.pop_context();
+			}
+			TagEnd::BlockQuote(_) => {
+				self.flush_line();
+				self.style_stack.pop();
+				self.pop_context();
+			}
+			TagEnd::CodeBlock => {
+				self.flush_line();
+				self.style_stack.pop();
+				self.pop_context();
 			}
 			TagEnd::List(_) => {
-				self.list_level = self.list_level.saturating_sub(1);
-				if self.list_level == 0 {
-					self.in_list = false;
-					self.finish_line();
+				self.list_depth = self.list_depth.saturating_sub(1);
+				if self.list_depth == 0 {
+					self.flush_line();
 				}
 			}
-			TagEnd::Item => self.finish_line(),
-			TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough => self.pop_style(),
-			TagEnd::Link => {
-				self.push_span("]");
-				self.pop_style();
+			TagEnd::Item => {
+				self.flush_line();
+				self.pop_context();
 			}
-			TagEnd::Image => self.push_span("]"),
+			TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough => {
+				self.style_stack.pop();
+			}
+			TagEnd::Link => {
+				self.emit_span("]".into());
+				self.style_stack.pop();
+			}
+			TagEnd::Image => {
+				self.emit_span("]".into());
+			}
 			_ => {}
 		}
 	}
 
-	fn text(&mut self, text: String) {
-		if self.item_needs_prefix && self.in_list {
-			let indent = "  ".repeat(self.list_level.saturating_sub(1));
-			self.current_line.push(Span::raw(format!("{indent}• ")));
-			self.item_needs_prefix = false;
+	fn handle_text(&mut self, text: String) {
+		if self.needs_prefix && matches!(self.context(), Context::ListItem) {
+			let depth = self.list_depth.saturating_sub(1).min(INDENT_LOOKUP.len() - 1);
+			let indent = INDENT_LOOKUP[depth];
+			self.current_line.push(Span::raw(indent));
+			self.current_line.push(Span::raw("• "));
+			self.needs_prefix = false;
 		}
 
-		if self.in_code_block {
-			for line in text.split('\n') {
-				self.lines.push(Line::from(Span::styled(format!("  {line}"), self.style())));
+		match self.context() {
+			Context::CodeBlock => {
+				// Handle code blocks more efficiently by processing line by line
+				let mut first = true;
+				for line in text.split('\n') {
+					if !first {
+						self.flush_line();
+					}
+					self.current_line.push(Span::raw("  "));
+					self.current_line.push(Span::styled(line.to_string(), self.style_stack.current()));
+					first = false;
+				}
 			}
-		} else if self.in_blockquote {
-			self.push_span(format!("│ {text}"));
-		} else {
-			self.push_span(text);
+			Context::Blockquote => {
+				self.current_line.push(Span::raw("│ "));
+				self.emit_span(text);
+			}
+			_ => {
+				self.emit_span(text);
+			}
 		}
 	}
 
-	fn inline_code(&mut self, code: String) {
-		self.current_line.push(Span::styled(format!("`{code}`"), Style::default().fg(self.code_color)));
+	fn handle_inline_code(&mut self, code: String) {
+		let style = Style::default().fg(*self.theme.code);
+		self.current_line.push(Span::raw("`"));
+		self.current_line.push(Span::styled(code, style));
+		self.current_line.push(Span::raw("`"));
+	}
+
+	fn handle_rule(&mut self) {
+		self.flush_line();
+		const RULE: &str = "────────────────────────────────────────────────────────────────────────────────";
+		self.output.push(Line::from(Span::styled(RULE, Style::default().fg(Color::DarkGray))));
+	}
+
+	fn handle_task_marker(&mut self, checked: bool) {
+		if self.needs_prefix {
+			let depth = self.list_depth.saturating_sub(1).min(INDENT_LOOKUP.len() - 1);
+			let indent = INDENT_LOOKUP[depth];
+			let marker = if checked { "[✓] " } else { "[ ] " };
+			self.current_line.push(Span::raw(indent));
+			self.current_line.push(Span::raw(marker));
+			self.needs_prefix = false;
+		}
 	}
 }

@@ -1,6 +1,7 @@
+use std::cmp::Reverse;
+
 use crate::db::Note;
 
-/// Note sorting mode (cycle with 's' key).
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum SortMode {
 	UpdatedDesc,
@@ -38,13 +39,13 @@ impl SortMode {
 
 	/// Sorts notes in-place according to this mode.
 	pub fn sort_notes(self, notes: &mut [Note]) {
-		notes.sort_unstable_by(|a, b| match self {
-			Self::UpdatedDesc => b.updated_at.cmp(&a.updated_at),
-			Self::UpdatedAsc => a.updated_at.cmp(&b.updated_at),
-			Self::TitleAsc => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
-			Self::TitleDesc => b.title.to_lowercase().cmp(&a.title.to_lowercase()),
-			Self::CreatedDesc => b.created_at.cmp(&a.created_at),
-			Self::CreatedAsc => a.created_at.cmp(&b.created_at),
-		});
+		match self {
+			Self::UpdatedDesc => notes.sort_unstable_by_key(|note| Reverse(note.updated_at)),
+			Self::UpdatedAsc => notes.sort_unstable_by_key(|note| note.updated_at),
+			Self::TitleAsc => notes.sort_by_cached_key(|note| note.title.to_lowercase()),
+			Self::TitleDesc => notes.sort_by_cached_key(|note| Reverse(note.title.to_lowercase())),
+			Self::CreatedDesc => notes.sort_unstable_by_key(|note| Reverse(note.created_at)),
+			Self::CreatedAsc => notes.sort_unstable_by_key(|note| note.created_at),
+		}
 	}
 }

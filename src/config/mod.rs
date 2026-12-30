@@ -1,6 +1,6 @@
 mod database;
-mod defaults;
 mod editor;
+mod helpers;
 mod keybindings;
 mod theme;
 mod ui;
@@ -14,7 +14,7 @@ pub use keybindings::KeybindingsConfig;
 use serde::{Deserialize, Serialize};
 pub use theme::ThemeConfig;
 use theme::color_to_hex;
-pub use ui::UiConfig;
+pub use ui::{BoxStyle, PreviewStyle, UiConfig};
 
 /// Configuration for the qnote application.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -104,8 +104,8 @@ blockquote = "{blockquote}"
 [ui]
 # List pane width (0.1-0.9). Example: 0.3 = 30% list, 70% preview
 split_ratio = {split_ratio}
-# Number of keypresses before status messages disappear
-message_display_keypresses = {message_display_keypresses}
+# Duration in seconds before status messages auto-dismiss
+message_duration_secs = {message_duration_secs}
 # Lines to scroll in preview with Ctrl+j/k
 preview_scroll_step = {preview_scroll_step}
 # Preview scroll buffer for maximum scroll bounds
@@ -114,6 +114,10 @@ preview_max_scroll_buffer = {preview_max_scroll_buffer}
 header_lines = {header_lines}
 # Maximum markdown formatting buffer for height calculation
 max_markdown_formatting_buffer = {max_markdown_formatting_buffer}
+# Show content preview in note list (default: true)
+show_content_preview = {show_content_preview}
+# Wrap long titles in note list (default: true)
+wrap_titles = {wrap_titles}
 
 [editor]
 {default_editor}{secure_temp_files}
@@ -141,32 +145,34 @@ goto_bottom = "{goto_bottom}"
 move_down = "{move_down}"
 move_up = "{move_up}"
 "#,
-			text = color_to_hex(&self.theme.text),
-			unselected_text = color_to_hex(&self.theme.unselected_text),
-			metadata = color_to_hex(&self.theme.metadata),
-			hover_indicator = color_to_hex(&self.theme.hover_indicator),
-			selection_indicator = color_to_hex(&self.theme.selection_indicator),
-			active_indicator = color_to_hex(&self.theme.active_indicator),
-			search_highlight = color_to_hex(&self.theme.search_highlight),
-			h1 = color_to_hex(&self.theme.h1),
-			h2 = color_to_hex(&self.theme.h2),
-			h3 = color_to_hex(&self.theme.h3),
-			h4_h6 = color_to_hex(&self.theme.h4_h6),
-			code = color_to_hex(&self.theme.code),
-			code_block = color_to_hex(&self.theme.code_block),
-			link = color_to_hex(&self.theme.link),
-			emphasis = color_to_hex(&self.theme.emphasis),
-			strong = color_to_hex(&self.theme.strong),
-			strikethrough = color_to_hex(&self.theme.strikethrough),
-			blockquote = color_to_hex(&self.theme.blockquote),
+			text = color_to_hex(*self.theme.text),
+			unselected_text = color_to_hex(*self.theme.unselected_text),
+			metadata = color_to_hex(*self.theme.metadata),
+			hover_indicator = color_to_hex(*self.theme.hover_indicator),
+			selection_indicator = color_to_hex(*self.theme.selection_indicator),
+			active_indicator = color_to_hex(*self.theme.active_indicator),
+			search_highlight = color_to_hex(*self.theme.search_highlight),
+			h1 = color_to_hex(*self.theme.h1),
+			h2 = color_to_hex(*self.theme.h2),
+			h3 = color_to_hex(*self.theme.h3),
+			h4_h6 = color_to_hex(*self.theme.h4_h6),
+			code = color_to_hex(*self.theme.code),
+			code_block = color_to_hex(*self.theme.code_block),
+			link = color_to_hex(*self.theme.link),
+			emphasis = color_to_hex(*self.theme.emphasis),
+			strong = color_to_hex(*self.theme.strong),
+			strikethrough = color_to_hex(*self.theme.strikethrough),
+			blockquote = color_to_hex(*self.theme.blockquote),
 			split_ratio = self.ui.split_ratio,
-			message_display_keypresses = self.ui.message_display_keypresses,
+			message_duration_secs = self.ui.message_duration_secs,
 			preview_scroll_step = self.ui.preview_scroll_step,
 			preview_max_scroll_buffer = self.ui.preview_max_scroll_buffer,
 			header_lines = self.ui.header_lines,
 			max_markdown_formatting_buffer = self.ui.max_markdown_formatting_buffer,
+			show_content_preview = self.ui.show_content_preview,
+			wrap_titles = self.ui.wrap_titles,
 			default_editor = if let Some(ref editor) = self.editor.default_editor {
-				format!("default_editor = \"{}\"\n", editor)
+				format!("default_editor = \"{editor}\"\n")
 			} else {
 				"# default_editor = \"nvim\"\n".to_string()
 			},
@@ -227,8 +233,8 @@ move_up = "{move_up}"
 			anyhow::bail!("ui.split_ratio must be between 0.1 and 0.9");
 		}
 
-		if self.ui.message_display_keypresses == 0 {
-			anyhow::bail!("ui.message_display_keypresses must be greater than 0");
+		if self.ui.message_duration_secs == 0 {
+			anyhow::bail!("ui.message_duration_secs must be greater than 0");
 		}
 
 		if self.ui.preview_scroll_step == 0 {
@@ -245,13 +251,13 @@ move_up = "{move_up}"
 
 		// Validate database synchronous mode
 		let valid_sync_modes = ["OFF", "NORMAL", "FULL", "EXTRA"];
-		if !valid_sync_modes.contains(&self.database.synchronous.as_str()) {
+		if !valid_sync_modes.contains(&&*self.database.synchronous) {
 			anyhow::bail!("database.synchronous must be one of: {}", valid_sync_modes.join(", "));
 		}
 
 		// Validate database temp store
 		let valid_temp_stores = ["DEFAULT", "FILE", "MEMORY"];
-		if !valid_temp_stores.contains(&self.database.temp_store.as_str()) {
+		if !valid_temp_stores.contains(&&*self.database.temp_store) {
 			anyhow::bail!("database.temp_store must be one of: {}", valid_temp_stores.join(", "));
 		}
 

@@ -30,12 +30,12 @@ fn main() -> Result<()> {
 
 	let db_path = get_db_path()?;
 	let db_path_str = db_path.to_str().ok_or_else(|| anyhow::anyhow!("Invalid database path"))?;
-	let db = Database::new(db_path_str, &config.database)?;
+	let mut db = Database::new(db_path_str, &config.database)?;
 	let cli = Cli::parse();
 
 	match cli.command {
 		Some(Commands::Tui) | None => tui::run_tui(db, config)?,
-		Some(cmd) => handle_command(&db, cmd)?,
+		Some(cmd) => handle_command(&mut db, cmd, &config)?,
 	}
 
 	Ok(())

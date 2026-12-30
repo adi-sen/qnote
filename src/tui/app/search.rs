@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use anyhow::Result;
 use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
 use ratatui::widgets::ListState;
@@ -5,12 +7,24 @@ use ratatui::widgets::ListState;
 use super::sorting::SortMode;
 use crate::db::{Database, Note};
 
-#[derive(Default)]
 pub struct SearchState {
 	pub query:         String,
 	pub input_buffer:  String,
 	pub match_indices: Vec<Vec<usize>>,
 	matcher:           SkimMatcherV2,
+	last_refresh:      Instant,
+}
+
+impl Default for SearchState {
+	fn default() -> Self {
+		Self {
+			query:         String::new(),
+			input_buffer:  String::new(),
+			match_indices: Vec::new(),
+			matcher:       SkimMatcherV2::default(),
+			last_refresh:  Instant::now(),
+		}
+	}
 }
 
 impl SearchState {
@@ -22,10 +36,7 @@ impl SearchState {
 		self.match_indices.clear();
 	}
 
-	pub fn set_query(&mut self, query: String) {
-		self.query = query.clone();
-		self.input_buffer = query;
-	}
+	pub fn mark_refreshed(&mut self) { self.last_refresh = Instant::now(); }
 
 	pub fn refresh_notes(
 		&mut self,
@@ -46,12 +57,23 @@ impl SearchState {
 			let mut scored: Vec<_> = all_notes
 				.into_iter()
 				.filter_map(|note| {
-					let text = format!("{} {}", note.title, note.content);
-					self.matcher.fuzzy_indices(&text, &self.query).map(|(score, indices)| (note, score, indices))
+					let title_result = self.matcher.fuzzy_indices(&note.title, &self.query);
+					let content_result = self.matcher.fuzzy_match(&note.content, &self.query);
+
+					match (title_result, content_result) {
+						(Some((t_score, indices)), Some(c_score)) => Some((note, t_score + c_score, indices)),
+						(Some((score, indices)), None) => Some((note, score, indices)),
+						(None, Some(score)) => Some((note, score, vec![])),
+						(None, None) => None,
+					}
 				})
 				.collect();
 
-			scored.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+			scored.sort_unstable_by_key(|item| std::cmp::Reverse(item.1));
+
+			// Limit to top 100 results for performance
+			scored.truncate(100);
+
 			let (notes, indices): (Vec<_>, Vec<_>) = scored.into_iter().map(|(note, _, indices)| (note, indices)).unzip();
 
 			self.match_indices = indices;
@@ -65,6 +87,7 @@ impl SearchState {
 		});
 
 		*preview_scroll = 0;
+		self.mark_refreshed();
 		Ok(notes)
 	}
 }

@@ -6,7 +6,7 @@
 use clap::{Parser, Subcommand};
 
 /// Main CLI structure parsed by clap.
-#[derive(Parser)]
+#[derive(Parser, Debug)]
 #[command(name = "qnote")]
 #[command(about = "A quick note-taking app", long_about = None)]
 pub struct Cli {
@@ -15,7 +15,7 @@ pub struct Cli {
 }
 
 /// Sort order for list command
-#[derive(Clone, Copy, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
 #[value(rename_all = "lowercase")]
 pub enum SortBy {
 	Updated,
@@ -24,7 +24,7 @@ pub enum SortBy {
 }
 
 /// Available CLI commands.
-#[derive(Subcommand)]
+#[derive(Subcommand, Debug)]
 pub enum Commands {
 	/// Add a new note with title, content, and optional tags
 	Add {
@@ -82,5 +82,17 @@ pub enum Commands {
 	Config {
 		#[arg(short, long)]
 		show: bool,
+	},
+	/// Backup database to a file
+	Backup {
+		/// Output path for backup file
+		output: String,
+	},
+	/// Restore database from a backup file
+	Restore {
+		/// Path to backup file
+		input: String,
+		#[arg(short, long)]
+		yes:   bool,
 	},
 }

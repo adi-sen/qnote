@@ -1,2 +1,12 @@
 /target
 .DS_Store
+
+# Documentation build artifacts
+docs/node_modules
+docs/.astro
+docs/dist
+
+# Prevent doc dependencies from leaking to root
+/node_modules
+/bun.lock
+/package.json

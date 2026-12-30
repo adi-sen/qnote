@@ -5,7 +5,8 @@ use std::io::{Write, stdin, stdout};
 /// Prompts user for confirmation. Returns true if user confirms.
 ///
 /// # Examples
-/// ```
+/// ```no_run
+/// use qnote::utils::confirm;
 /// if confirm("Delete this note?") {
 ///     // User confirmed
 /// }

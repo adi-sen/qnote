@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::defaults::default_true;
+use super::helpers::default_true;
 
 /// Editor-related configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]

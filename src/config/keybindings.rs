@@ -1,51 +1,29 @@
 use serde::{Deserialize, Serialize};
 
-/// Keybindings configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeybindingsConfig {
-	/// Key to quit the application
 	#[serde(default = "default_quit_key")]
-	pub quit: char,
-
-	/// Key to create a new note
+	pub quit:        char,
 	#[serde(default = "default_new_note_key")]
-	pub new_note: char,
-
-	/// Key to delete a note
+	pub new_note:    char,
 	#[serde(default = "default_delete_key")]
-	pub delete: char,
-
-	/// Key to edit a note
+	pub delete:      char,
 	#[serde(default = "default_edit_key")]
-	pub edit: char,
-
-	/// Key to start search
+	pub edit:        char,
 	#[serde(default = "default_search_key")]
-	pub search: char,
-
-	/// Key to export note
+	pub search:      char,
 	#[serde(default = "default_export_key")]
-	pub export: char,
-
-	/// Key to cycle sort mode
+	pub export:      char,
 	#[serde(default = "default_sort_key")]
-	pub sort: char,
-
-	/// Key to go to top
+	pub sort:        char,
 	#[serde(default = "default_goto_top_key")]
-	pub goto_top: char,
-
-	/// Key to go to bottom
+	pub goto_top:    char,
 	#[serde(default = "default_goto_bottom_key")]
 	pub goto_bottom: char,
-
-	/// Key to move down
 	#[serde(default = "default_move_down_key")]
-	pub move_down: char,
-
-	/// Key to move up
+	pub move_down:   char,
 	#[serde(default = "default_move_up_key")]
-	pub move_up: char,
+	pub move_up:     char,
 }
 
 const fn default_quit_key() -> char { 'q' }

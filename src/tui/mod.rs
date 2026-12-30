@@ -1,6 +1,7 @@
 mod app;
-mod editor;
+pub(crate) mod editor;
 mod markdown;
+mod markdown_cache;
 mod render;
 
 use std::io;

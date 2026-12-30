@@ -1,0 +1,23 @@
+# Clippy configuration for qnote
+# See: https://doc.rust-lang.org/clippy/lint_configuration.html
+
+# Cognitive complexity threshold - warn on functions that are too complex
+cognitive-complexity-threshold = 30
+
+# Warn when single char variable names are used
+# This improves code readability
+single-char-binding-names-threshold = 4
+
+# Type complexity limit - keep types simple
+type-complexity-threshold = 250
+
+# Maximum number of lines for a function
+# Encourages breaking down large functions
+too-many-lines-threshold = 100
+
+# Avoid large stack allocations
+# Warn if stack allocation exceeds 512KB
+disallowed-methods = []
+
+# Warn on excessive nesting
+excessive-nesting-threshold = 5

@@ -1,0 +1,62 @@
+---
+title: qnote
+description: A fast, lightweight terminal-based note-taking application written in Rust
+template: splash
+hero:
+  tagline: Fast, lightweight terminal-based note-taking built with Rust
+  actions:
+    - text: Get Started
+      link: /qnote/getting-started/
+      variant: primary
+    - text: View on GitHub →
+      link: https://github.com/adi-sen/qnote
+      variant: secondary
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid stagger>
+  <Card title="Fast & Lightweight" icon="rocket">
+    Built with Rust for blazing fast performance and minimal resource usage.
+  </Card>
+  <Card title="CLI & TUI" icon="setting">
+    Both command-line interface for scripting and terminal UI for interactive use.
+  </Card>
+  <Card title="Tag-based Organization" icon="seti:happenings">
+    Organize notes with tags and powerful fuzzy search capabilities.
+  </Card>
+  <Card title="Markdown Support" icon="document">
+    Write in markdown with live preview in the terminal UI.
+  </Card>
+  <Card title="External Editor" icon="pencil">
+    Seamlessly integrate with your favorite terminal editor (vim, neovim, emacs, etc).
+  </Card>
+  <Card title="Import & Export" icon="random">
+    Import from markdown files and export notes for portability.
+  </Card>
+</CardGrid>
+
+## Quick Start
+
+```bash
+# Install from crates.io
+cargo install qnote
+
+# Launch interactive TUI
+qnote
+
+# Or use CLI commands
+qnote add "My Note" "Content here" --tags work,ideas
+qnote list
+qnote search "keyword"
+```
+
+## Why qnote?
+
+- **Speed**: Written in Rust for maximum performance
+- **Simplicity**: Simple, intuitive interface for quick note-taking
+- **Portability**: SQLite database, optional bundled mode
+- **Flexibility**: Both CLI for automation and TUI for interactive use
+- **Privacy**: All data stored locally, no cloud dependencies
+
+Ready to get started? Check out the [getting started guide](/qnote/getting-started/)!

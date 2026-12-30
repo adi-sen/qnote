@@ -4,13 +4,15 @@ mod search;
 mod selection;
 mod sorting;
 
+use std::time::Instant;
+
 use anyhow::Result;
 use ratatui::widgets::ListState;
 pub use search::SearchState;
 pub use selection::SelectionState;
 pub use sorting::SortMode;
 
-use crate::{config::Config, db::{Database, Note}};
+use crate::{config::Config, db::{Database, Note}, tui::markdown_cache::MarkdownCache};
 
 #[derive(PartialEq, Eq)]
 pub enum Screen {
@@ -31,7 +33,9 @@ pub struct App {
 	pub help_expanded:  bool,
 	pub search:         SearchState,
 	pub selection:      SelectionState,
-	message_counter:    u8,
+	pub markdown_cache: MarkdownCache,
+	message_timestamp:  Option<Instant>,
+	cached_help_text:   Option<(usize, String)>, // (selection_count, help_text)
 }
 
 impl App {
@@ -49,25 +53,67 @@ impl App {
 			notes,
 			list_state,
 			message: None,
-			message_counter: 0,
+			message_timestamp: None,
 			needs_clear: false,
 			preview_scroll: 0,
 			sort_mode: SortMode::UpdatedDesc,
 			help_expanded: false,
 			search: SearchState::default(),
 			selection: SelectionState::default(),
+			markdown_cache: MarkdownCache::default(),
+			cached_help_text: None,
 		})
 	}
 
 	pub fn set_message(&mut self, msg: impl Into<String>) {
 		self.message = Some(msg.into());
-		self.message_counter = self.config.ui.message_display_keypresses;
+		self.message_timestamp = Some(Instant::now());
+	}
+
+	pub fn get_help_text(&mut self) -> String {
+		let selection_count = self.selection.len();
+
+		// Check if cache is valid
+		if let Some((cached_count, ref text)) = self.cached_help_text
+			&& cached_count == selection_count
+		{
+			return text.clone();
+		}
+
+		// Regenerate help text
+		let kb = &self.config.keybindings;
+		let batch_ops = if !self.selection.is_empty() {
+			format!("⇧D delete ({})  ⇧X export ({})  ⇧C clear", selection_count, selection_count)
+		} else {
+			"SPC select  ⇧A all  ⇧C clear".to_string()
+		};
+
+		let help_text = format!(
+			"{}/{} navigate  {}/{} top/bot  ^j/k scroll • {} new  {} edit  {} delete  {} search  {} sort  {} export • {} • {} quit  ESC cancel",
+			kb.move_down,
+			kb.move_up,
+			kb.goto_top,
+			kb.goto_bottom,
+			kb.new_note,
+			kb.edit,
+			kb.delete,
+			kb.search,
+			kb.sort,
+			kb.export,
+			batch_ops,
+			kb.quit
+		);
+
+		self.cached_help_text = Some((selection_count, help_text.clone()));
+		help_text
 	}
 
 	pub fn tick_message(&mut self) {
-		self.message_counter = self.message_counter.saturating_sub(1);
-		if self.message_counter == 0 {
+		if let Some(timestamp) = self.message_timestamp
+			&& timestamp.elapsed().as_secs() >= self.config.ui.message_duration_secs
+		{
 			self.message = None;
+			self.message_timestamp = None;
 		}
 	}
 

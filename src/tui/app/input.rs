@@ -36,11 +36,11 @@ impl App {
 						self.set_message("No notes selected");
 					} else {
 						let (success, errors) = self.selection.export_all(&self.notes);
-						self.set_message(if errors == 0 {
-							format!("Exported {success} notes")
-						} else {
-							format!("Exported {success} notes ({errors} failed)")
-						});
+						let message = match errors {
+							0 => format!("Exported {success} notes"),
+							_ => format!("Exported {success} notes ({errors} failed)"),
+						};
+						self.set_message(message);
 					}
 					Ok(false)
 				}
@@ -76,8 +76,8 @@ impl App {
 			KeyCode::Char(c) if c == self.config.keybindings.quit => return Ok(true),
 			KeyCode::Char(c) if c == self.config.keybindings.new_note || c == 'a' => {
 				let msg = match open_editor_for_new_note(&self.config.editor) {
-					Ok(Some((title, content, tags))) => {
-						self.db.create_note(&Note::new(title, content, tags))?;
+					Ok(Some((title, content, tags, metadata))) => {
+						self.db.create_note(&Note::with_metadata(title, content, tags, metadata))?;
 						self.refresh_notes()?;
 						"Note created"
 					}
@@ -111,13 +111,28 @@ impl App {
 					self.set_message(msg);
 				}
 			}
-			KeyCode::Char(c) if c == self.config.keybindings.edit || key == KeyCode::Enter => {
+			KeyCode::Char(c) if c == self.config.keybindings.edit => {
 				if let Some(note) = self.get_selected_note().cloned()
 					&& let Some(id) = note.id
 				{
 					match open_editor_for_edit(&note, &self.config.editor) {
-						Ok(Some((title, content, tags))) => {
-							self.db.update_note(id, &title, &content, &tags)?;
+						Ok(Some((title, content, tags, metadata))) => {
+							self.db.update_note(id, &title, &content, &tags, &metadata)?;
+							self.set_message("Note saved");
+							self.refresh_notes()?;
+						}
+						_ => self.set_message("Cancelled"),
+					}
+					self.needs_clear = true;
+				}
+			}
+			KeyCode::Enter => {
+				if let Some(note) = self.get_selected_note().cloned()
+					&& let Some(id) = note.id
+				{
+					match open_editor_for_edit(&note, &self.config.editor) {
+						Ok(Some((title, content, tags, metadata))) => {
+							self.db.update_note(id, &title, &content, &tags, &metadata)?;
 							self.set_message("Note saved");
 							self.refresh_notes()?;
 						}
@@ -128,7 +143,8 @@ impl App {
 			}
 			KeyCode::Char(c) if c == self.config.keybindings.search => {
 				self.screen = Screen::SearchMode;
-				self.search.input_buffer = self.search.query.clone();
+				self.search.input_buffer.clear();
+				self.search.input_buffer.push_str(&self.search.query);
 			}
 			KeyCode::Char(c) if c == self.config.keybindings.goto_top => {
 				if !self.notes.is_empty() {
@@ -192,13 +208,15 @@ impl App {
 			}
 			KeyCode::Backspace => {
 				self.search.input_buffer.pop();
-				self.search.set_query(self.search.input_buffer.clone());
+				self.search.query.clear();
+				self.search.query.push_str(&self.search.input_buffer);
 				self.refresh_notes()?;
 			}
 			KeyCode::Down | KeyCode::Up => self.navigate(matches!(key, KeyCode::Down)),
 			KeyCode::Char(c) => {
 				self.search.input_buffer.push(c);
-				self.search.set_query(self.search.input_buffer.clone());
+				self.search.query.clear();
+				self.search.query.push_str(&self.search.input_buffer);
 				self.refresh_notes()?;
 			}
 			_ => {}

@@ -4,31 +4,67 @@ use anyhow::Result;
 
 use crate::db::{Database, Note};
 
-/// Formats a note as markdown content with title, tags, and body.
+/// Formats a note as markdown content with title, tags, metadata, and body.
 /// Used for exporting notes to .md files.
 ///
 /// Format:
 /// ```markdown
 /// Title
-/// #tag1 #tag2
+/// @tag1 @tag2
+/// key1:value1 key2:value2
 ///
 /// Content body...
 /// ```
 pub fn note_to_markdown(note: &Note) -> String {
-	let mut content = note.title.clone();
+	let capacity = note.title.len() + note.content.len() + 128;
+	let mut content = String::with_capacity(capacity);
+	content.push_str(&note.title);
 
+	// Add tags on newline if present
 	if !note.tags.is_empty() {
-		let tags_str = note.tags.iter().map(|t| format!("@{t}")).collect::<Vec<_>>().join(" ");
 		content.push('\n');
-		content.push_str(&tags_str);
+		for (i, tag) in note.tags.iter().enumerate() {
+			if i > 0 {
+				content.push(' ');
+			}
+			content.push('@');
+			content.push_str(tag);
+		}
 	}
 
+	// Add metadata on newline if present
+	if !note.metadata.is_empty() {
+		content.push('\n');
+		for (i, (k, v)) in note.metadata.iter().enumerate() {
+			if i > 0 {
+				content.push(' ');
+			}
+			content.push_str(k);
+			content.push(':');
+			content.push_str(v);
+		}
+	}
+
+	// Add content section
 	if !note.content.is_empty() {
-		content.push_str("\n\n");
+		// If we have tags or metadata, add blank line separator
+		// Otherwise just add single newline
+		if !note.tags.is_empty() || !note.metadata.is_empty() {
+			content.push_str("\n\n");
+		} else {
+			content.push('\n');
+		}
 		content.push_str(&note.content);
 	}
 
 	content
+}
+
+fn contains_case_insensitive(haystack: &str, needle: &str) -> bool {
+	if needle.len() > haystack.len() {
+		return false;
+	}
+	haystack.as_bytes().windows(needle.len()).any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 /// Resolves a note by ID or title pattern.
@@ -52,8 +88,7 @@ pub fn resolve_note(db: &Database, id_or_title: &str) -> Result<i64> {
 
 	// Search by title pattern (case-insensitive)
 	let all_notes = db.list_notes()?;
-	let matches: Vec<Note> =
-		all_notes.into_iter().filter(|n| n.title.to_lowercase().contains(&id_or_title.to_lowercase())).collect();
+	let matches: Vec<Note> = all_notes.into_iter().filter(|n| contains_case_insensitive(&n.title, id_or_title)).collect();
 
 	match matches.len() {
 		0 => anyhow::bail!("No notes found matching '{id_or_title}'"),
